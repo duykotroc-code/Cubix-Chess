@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Cubix Chess is a 3D chess variant played on an 8×8×8 Rubik's Cube. Players alternate making 1 chess move per turn, and every 5 turns they earn a bankable Rubik twist to rotate a slice of the cube. The game features live evaluation, opening & gambit detection, and a 48-slice Rubik radar." />
+  <title>Cubix Chess</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="shortcut icon" href="Cubix Chess.png" type="image/x-icon">
+</head>
+<body>
+  <div id="app">
+    <!-- 3D WebGL Canvas Container -->
+    <div id="viewport">
+      <canvas id="three-canvas"></canvas>
+
+      <!-- Subtle floating status / check / rubik banner -->
+      <div id="center-banner" class="center-banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- Bottom-left Camera Presets & Interaction Hint -->
+      <div class="camera-bar">
+        <div class="camera-pills" role="group" aria-label="Camera Views">
+          <button class="cam-btn active" data-cam="iso" title="3/4 Isometric View">Iso</button>
+          <button class="cam-btn" data-cam="white" title="White Home Face (+Y Top)">White (+Y)</button>
+          <button class="cam-btn" data-cam="front" title="Battlefront (+Z)">Front (+Z)</button>
+          <button class="cam-btn" data-cam="black" title="Black Home Face (-Y Bottom)">Black (-Y)</button>
+          <button class="cam-btn" data-cam="back" title="Back (-Z)">Back (-Z)</button>
+          <button class="cam-btn" data-cam="left" title="Left (-X)">Left</button>
+          <button class="cam-btn" data-cam="right" title="Right (+X)">Right</button>
+        </div>
+        <div class="control-hint" id="control-hint">
+          Drag background to orbit • Scroll to zoom • Click piece to move
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Header HUD -->
+    <header class="top-hud">
+      <div class="brand">
+        <div class="brand-cube" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div>
+          <h1>CUBIX CHESS <span class="badge-8x8">8×8×8</span></h1>
+          <p class="subtitle">1 Chess Move / Turn • Bankable Rubik Twist Every 5 Turns</p>
+        </div>
+      </div>
+
+      <!-- Center Turn & 5-Turn Rubik Charge Meter -->
+      <div class="turn-status-card" id="turn-card">
+        <div class="turn-player-row">
+          <span class="player-dot white" id="turn-dot"></span>
+          <span class="turn-label" id="turn-label">Turn 1 • White to Move</span>
+          <span class="phase-pill chess" id="phase-pill">CHESS PHASE</span>
+        </div>
+        <div class="rubik-meter-row" title="Every 5th chess turn grants +1 Rubik Twist (use immediately or keep banked)">
+          <span class="meter-caption">Rubik Charge</span>
+          <div class="meter-pips" id="meter-pips">
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+          </div>
+          <span class="meter-count" id="meter-count">0 / 5</span>
+        </div>
+        <div class="bank-row">
+          <span class="bank-chip white">White Bank: <strong id="bank-white">0</strong></span>
+          <span class="bank-chip black">Black Bank: <strong id="bank-black">0</strong></span>
+        </div>
+      </div>
+
+      <!-- Top-Right Action Controls -->
+      <div class="top-actions">
+        <div class="mode-switch" role="group" aria-label="Game Mode">
+          <button class="mode-btn active" data-mode="pvp" id="btn-mode-pvp">2P Local</button>
+          <button class="mode-btn" data-mode="ai" id="btn-mode-ai">vs AI</button>
+        </div>
+        <button class="icon-btn" id="btn-auto-cam" title="Auto-follow active player camera">
+          <span class="dot-ind"></span> Auto Cam
+        </button>
+        <button class="icon-btn" id="btn-sound" title="Toggle sound effects">Sound On</button>
+        <button class="icon-btn" id="btn-rules" title="How to play">Rules</button>
+        <button class="icon-btn accent" id="btn-new-game" title="Reset board and cube">New Game</button>
+      </div>
+    </header>
+
+    <!-- Right Side Dock -->
+    <aside class="side-dock">
+      <!-- Live Evaluation Bar -->
+      <div class="eval-bar-card" id="eval-card">
+        <div class="eval-header">
+          <span class="eval-title">Engine Eval</span>
+          <span class="eval-opening-mini" id="eval-opening-mini">Antipodal Polar Opening</span>
+          <span class="eval-score mono" id="eval-score">0.00</span>
+        </div>
+        <div class="eval-track">
+          <div class="eval-fill" id="eval-fill" style="width: 50%"></div>
+        </div>
+      </div>
+
+      <!-- Dock Tabs -->
+      <div class="dock-tabs" role="tablist">
+        <button class="dock-tab active" data-tab="controls" id="tab-controls" role="tab" aria-selected="true">
+          Cube &amp; Match
+        </button>
+        <button class="dock-tab" data-tab="analysis" id="tab-analysis" role="tab" aria-selected="false">
+          Opening &amp; Gambit Engine
+        </button>
+      </div>
+
+      <!-- TAB 1: Cube Controls, Armies, Match Log -->
+      <div class="tab-pane active" id="pane-controls">
+        <section class="panel rubik-panel" id="rubik-panel">
+          <div class="panel-header">
+            <h2>8×8 Rubik Slice Twist</h2>
+            <span class="rubik-lock-badge" id="rubik-lock-badge">5 turns left</span>
+          </div>
+          <p class="panel-desc" id="rubik-desc">
+            Earn 1 twist every 5 turns. Use it immediately, or keep it banked while you play chess!
+          </p>
+
+          <div class="axis-row" role="group" aria-label="Rotation Axis">
+            <button class="axis-btn active" data-axis="y">Y Axis (Horiz)</button>
+            <button class="axis-btn" data-axis="x">X Axis (L-R)</button>
+            <button class="axis-btn" data-axis="z">Z Axis (F-B)</button>
+          </div>
+
+          <div class="layer-label-row">
+            <span>Select Slice Layer (1–8)</span>
+            <span id="layer-hint" class="mono">Layer 1</span>
+          </div>
+          <div class="layer-grid" id="layer-grid">
+            <button class="layer-btn active" data-layer="0">1</button>
+            <button class="layer-btn" data-layer="1">2</button>
+            <button class="layer-btn" data-layer="2">3</button>
+            <button class="layer-btn" data-layer="3">4</button>
+            <button class="layer-btn" data-layer="4">5</button>
+            <button class="layer-btn" data-layer="5">6</button>
+            <button class="layer-btn" data-layer="6">7</button>
+            <button class="layer-btn" data-layer="7">8</button>
+          </div>
+
+          <div class="twist-actions">
+            <button class="twist-btn" id="btn-twist-ccw" disabled>↺ Twist -90°</button>
+            <button class="twist-btn" id="btn-twist-cw" disabled>↻ Twist +90°</button>
+          </div>
+
+          <button class="keep-twist-btn hidden" id="btn-keep-twist">
+            Keep Twist (Save to Bank) &amp; Continue
+          </button>
+        </section>
+
+        <section class="panel army-panel">
+          <div class="army-row">
+            <div class="army-title">
+              <span class="swatch white"></span> White (+Y Top)
+            </div>
+            <div class="captured-list" id="captured-by-white" aria-label="Black pieces captured by White"></div>
+          </div>
+          <div class="army-row">
+            <div class="army-title">
+              <span class="swatch black"></span> Black (-Y Bottom)
+            </div>
+            <div class="captured-list" id="captured-by-black" aria-label="White pieces captured by Black"></div>
+          </div>
+        </section>
+
+        <section class="panel log-panel">
+          <div class="panel-header">
+            <h2>Match Log</h2>
+            <span class="mono muted" id="move-count-badge">0 moves</span>
+          </div>
+          <ol class="move-log" id="move-log"></ol>
+        </section>
+      </div>
+
+      <!-- TAB 2: Opening & Gambit Analysis Engine -->
+      <div class="tab-pane" id="pane-analysis">
+        <section class="panel analysis-card">
+          <div class="panel-header">
+            <h2>Opening Classifier</h2>
+            <button class="icon-btn mini" id="btn-refresh-analysis" title="Re-run 2-ply search">Analyze</button>
+          </div>
+          <div class="opening-name" id="analysis-opening-name">Antipodal Polar Opening</div>
+          <div class="opening-tag" id="analysis-opening-tag">Starting Formation</div>
+          <p class="panel-desc" id="analysis-opening-summary">
+            White (+Y) and Black (-Y) face off across opposite poles.
+          </p>
+          <div class="gambit-banner neutral" id="analysis-gambit-banner">
+            No active gambit detected
+          </div>
+        </section>
+
+        <section class="panel metrics-grid-panel">
+          <div class="metric-cell">
+            <span class="metric-k">Material</span>
+            <span class="metric-v mono" id="metric-material">Even</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-k">+Z Battlefront</span>
+            <span class="metric-v mono" id="metric-front">0 vs 0</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-k">Legal Moves</span>
+            <span class="metric-v mono" id="metric-legal">20</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-k">Best Slice</span>
+            <span class="metric-v mono" id="metric-slice">Y4 +90°</span>
+          </div>
+        </section>
+
+        <section class="panel lines-panel">
+          <div class="panel-header">
+            <h2>Top Engine Lines (2-Ply)</h2>
+            <span class="muted" style="font-size: 10.5px;">Click to preview</span>
+          </div>
+          <div class="engine-lines" id="engine-lines"></div>
+        </section>
+
+        <section class="panel twist-radar-panel">
+          <div class="panel-header">
+            <h2>Rubik Twist Radar (48 Slices)</h2>
+            <button class="icon-btn mini" id="btn-preview-best-twist">Preview</button>
+          </div>
+          <div class="twist-advice-box" id="analysis-twist-advice">
+            Strongest future twist: Y4 +90° (+0.00)
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Twist Confirmation Modal -->
+    <div id="twist-confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="twist-confirm-title">
+      <div class="modal-card">
+        <div class="trophy-badge">CONFIRM RUBIK TWIST</div>
+        <h3 id="twist-confirm-title">Play this 8×8 slice rotation?</h3>
+        <p id="twist-confirm-desc">Rotate Layer 1 on Y-Axis by +90°?</p>
+        <div class="modal-actions">
+          <button class="twist-btn primary" id="btn-confirm-twist-yes">Yes, Play Twist</button>
+          <button class="icon-btn" id="btn-confirm-twist-no">No, Choose Again</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pawn Promotion Modal -->
+    <div id="promotion-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="promo-title">
+      <div class="modal-card">
+        <h3 id="promo-title">Pawn Promotion</h3>
+        <p>Your pawn reached the opposite home back rank! Choose a piece:</p>
+        <div class="promo-choices">
+          <button class="promo-btn" data-piece="Q"><span>♕</span>Queen</button>
+          <button class="promo-btn" data-piece="R"><span>♖</span>Rook</button>
+          <button class="promo-btn" data-piece="B"><span>♗</span>Bishop</button>
+          <button class="promo-btn" data-piece="N"><span>♘</span>Knight</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Victory / Game Over Modal -->
+    <div id="gameover-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
+      <div class="modal-card">
+        <div class="trophy-badge" id="gameover-badge">VICTORY</div>
+        <h3 id="gameover-title">White Wins!</h3>
+        <p id="gameover-reason">Checkmate on the 8×8×8 Cube.</p>
+        <div class="modal-actions">
+          <button class="twist-btn primary" id="btn-play-again">Play Again</button>
+          <button class="icon-btn" id="btn-inspect-board">Inspect Cube</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rules Modal -->
+    <div id="rules-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+      <div class="modal-card wide">
+        <div class="modal-header">
+          <h3 id="rules-title">How to Play Cubix Chess 8×8</h3>
+          <button class="icon-btn" id="btn-close-rules">Close</button>
+        </div>
+        <div class="rules-content">
+          <div class="rule-block">
+            <h4>1. Opposite Face Setup (8×8×8 Cube)</h4>
+            <p>Each of the 6 faces of the 8×8×8 Rubik's Cube is a full 8×8 chessboard (384 total squares). <strong>White</strong> begins on the <strong>Top (+Y)</strong> face and <strong>Black</strong> begins on the <strong>Opposite Bottom (-Y)</strong> face.</p>
+          </div>
+          <div class="rule-block">
+            <h4>2. 1 Chess Move Per Turn</h4>
+            <p>Players alternate making <strong>1 legal 3D chess move</strong> per turn. Pieces wrap smoothly around the 90° edges of the cube! Click any friendly piece to highlight valid surface moves.</p>
+          </div>
+          <div class="rule-block">
+            <h4>3. Bankable Rubik Twist Every 5 Turns</h4>
+            <p>Every <strong>5th turn</strong> grants <strong>+1 Rubik Twist</strong>. You can <strong>use it immediately</strong> OR click <strong>Keep Twist</strong> to bank it. Whenever you hold a banked twist on your turn, you can either <strong>use a Rubik twist</strong> OR <strong>make 1 chess move to keep it</strong> saved for later!</p>
+          </div>
+          <div class="rule-block">
+            <h4>4. Opening &amp; Gambit Analysis Engine</h4>
+            <p>Switch to the <strong>Opening &amp; Gambit Engine</strong> tab in the right dock for live evaluation, opening &amp; gambit detection, 2-ply top move suggestions, and a 48-slice Rubik radar.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Three.js r147 + OrbitControls -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+
+  <script src="js/sound.js"></script>
+  <script src="js/cube-engine.js"></script>
+  <script src="js/chess-engine.js"></script>
+  <script src="js/analysis-engine.js"></script>
+  <script src="js/scene3d.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
